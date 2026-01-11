@@ -1,31 +1,44 @@
 {
   "expo": {
-    "name": "Fındık Randıman Hesaplayıcı",
+      "name": "Fındık Randıman",
     "slug": "findik-randiman",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "splash": {
+      "image": "./assets/findik-randiman-logo.png",
       "backgroundColor": "#2E7D32",
       "resizeMode": "contain"
     },
+    "icon": "./assets/findik-randiman-logo.png",
     "assetBundlePatterns": [
-      "**/*"
+      "assets/findik-randiman-logo.png"
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.findikrandiman.app"
+      "bundleIdentifier": "com.findikrandiman.app",
+      "icon": "./assets/findik-randiman-logo.png"
     },
     "android": {
       "adaptiveIcon": {
+        "foregroundImage": "./assets/findik-randiman-logo.png",
         "backgroundColor": "#2E7D32"
       },
+      "icon": "./assets/findik-randiman-logo.png",
       "package": "com.findikrandiman.app",
       "versionCode": 1,
-      "permissions": []
+      "permissions": [],
+      "enableProguardInReleaseBuilds": true,
+      "proguardFiles": ["proguard-rules.pro"],
+      "jsEngine": "hermes",
+      "enableShrinkResourcesInReleaseBuilds": true,
+      "enableMinifyInReleaseBuilds": true,
+      "compileSdkVersion": 34,
+      "targetSdkVersion": 34,
+      "buildToolsVersion": "34.0.0"
     },
     "web": {
-      "name": "Fındık Randıman Hesaplayıcı",
+      "name": "Fındık Randıman",
       "shortName": "Fındık Randıman",
       "lang": "tr",
       "scope": "/",
@@ -36,9 +49,12 @@
       "startUrl": "/",
       "bundler": "metro"
     },
-    "plugins": [
-      "expo-font"
-    ]
+    "plugins": [],
+    "extra": {
+      "eas": {
+        "projectId": "5f14d89c-3bd0-4d5e-84e2-85f9a19f6530"
+      }
+    },
+    "owner": "b-cube"
   }
 }
-

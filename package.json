@@ -1,12 +1,29 @@
 {
   "name": "findik-randiman",
   "version": "1.0.0",
+  "description": "Fındık randımanını hesaplayan modern, performanslı ve kullanıcı dostu React Native mobil uygulaması",
   "main": "node_modules/expo/AppEntry.js",
+  "keywords": [
+    "findik",
+    "randiman",
+    "hesaplama",
+    "react-native",
+    "expo",
+    "mobil",
+    "android",
+    "ios",
+    "web"
+  ],
+  "author": "Bahadir B. Bekdemir",
+  "license": "MIT",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "start:clear": "expo start --clear",
+    "build:android": "eas build --platform android",
+    "build:ios": "eas build --platform ios"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -23,5 +40,12 @@
     "@babel/core": "^7.20.0",
     "babel-preset-expo": "~54.0.9"
   },
-  "private": true
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bahadir-b-bekdemir/findik-randiman.git"
+  },
+  "bugs": {
+    "url": "https://github.com/bahadir-b-bekdemir/findik-randiman/issues"
+  },
+  "homepage": "https://github.com/bahadir-b-bekdemir/findik-randiman#readme"
 }

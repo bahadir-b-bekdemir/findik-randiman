@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   StyleSheet,
   View,
@@ -13,13 +13,17 @@ import {
   Modal,
   Switch,
   Linking,
-  Clipboard,
+  Keyboard,
+  ActivityIndicator,
+  Image,
+  Animated,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Colors, { getRandimanColor, DarkColors } from './colors';
 import translations from './translations';
+import CONSTANTS from './constants';
 
 export default function App() {
   const [findikAgirligi, setFindikAgirligi] = useState('');
@@ -48,15 +52,64 @@ export default function App() {
   const [cezaOrani, setCezaOrani] = useState(null);
   const [cezaliFiyat, setCezaliFiyat] = useState(null);
   const [hesaplandi, setHesaplandi] = useState(false);
+  const [showHesaplamaDetaylari, setShowHesaplamaDetaylari] = useState(false);
   const [focusedInput, setFocusedInput] = useState(null);
   const [activeTab, setActiveTab] = useState('ayarlar');
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [decimalPlaces, setDecimalPlaces] = useState(2);
+  const [decimalPlaces, setDecimalPlaces] = useState(CONSTANTS.DEFAULT_DECIMAL_PLACES);
   const [darkMode, setDarkMode] = useState(false);
   const [language, setLanguage] = useState('tr');
   const [showContactModal, setShowContactModal] = useState(false);
   const [contactInfo, setContactInfo] = useState({ type: '', address: '', url: '', icon: '' });
   const [focusedRow, setFocusedRow] = useState(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [isCalculating, setIsCalculating] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
+  const splashOpacity = useRef(new Animated.Value(1)).current;
+  const splashScale = useRef(new Animated.Value(1)).current;
+  
+  // Splash screen animasyonu
+  useEffect(() => {
+    if (showSplash) {
+      // 0.7 saniye sonra fade out animasyonu
+      const timer = setTimeout(() => {
+        Animated.parallel([
+          Animated.timing(splashOpacity, {
+            toValue: 0,
+            duration: 500,
+            useNativeDriver: true,
+          }),
+          Animated.timing(splashScale, {
+            toValue: 1.2,
+            duration: 500,
+            useNativeDriver: true,
+          }),
+        ]).start(() => {
+          setShowSplash(false);
+        });
+      }, 700);
+
+      return () => clearTimeout(timer);
+    }
+  }, [showSplash, splashOpacity, splashScale]);
+  
+  // Klavye event listener'ları - dinamik klavye yüksekliği için
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      const keyboardDidShowListener = Keyboard.addListener('keyboardDidShow', (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+      });
+      
+      const keyboardDidHideListener = Keyboard.addListener('keyboardDidHide', () => {
+        setKeyboardHeight(0);
+      });
+      
+      return () => {
+        keyboardDidShowListener.remove();
+        keyboardDidHideListener.remove();
+      };
+    }
+  }, []);
   
   // Input referansları - Android için gerekli
   const findikAgirligiInputRef = useRef(null);
@@ -66,15 +119,29 @@ export default function App() {
   const burusukFindikMiktariInputRef = useRef(null);
   const curukFindikInputRef = useRef(null);
   const referansFiyatInputRef = useRef(null);
+  const scrollViewRef = useRef(null);
+  // Input wrapper referansları - scroll için
+  const referansFiyatWrapperRef = useRef(null);
   
-  // Aktif renkler ve çeviriler
-  const activeColors = darkMode ? DarkColors : Colors;
-  const t = translations[language];
+  // Aktif renkler ve çeviriler - useMemo ile optimize edildi
+  const activeColors = useMemo(() => darkMode ? DarkColors : Colors, [darkMode]);
+  const t = useMemo(() => translations[language], [language]);
   
-  // Basit focus handler
-  const handleInputFocus = (inputId) => {
+  // Screen dimensions - useMemo ile optimize edildi
+  const screenDimensions = useMemo(() => Dimensions.get('window'), []);
+  const { width: screenWidth, height: screenHeight } = screenDimensions;
+  const isWeb = useMemo(() => Platform.OS === 'web', []);
+  const isVerySmallScreen = useMemo(() => screenWidth <= CONSTANTS.SCREEN_BREAKPOINTS.VERY_SMALL, [screenWidth]);
+  const isSmallScreen = useMemo(() => screenWidth < CONSTANTS.SCREEN_BREAKPOINTS.SMALL, [screenWidth]);
+  const isMediumScreen = useMemo(() => screenWidth >= CONSTANTS.SCREEN_BREAKPOINTS.SMALL && screenWidth < CONSTANTS.SCREEN_BREAKPOINTS.MEDIUM, [screenWidth]);
+  const isTablet = useMemo(() => screenWidth >= CONSTANTS.SCREEN_BREAKPOINTS.MEDIUM, [screenWidth]);
+  const isLargeScreen = useMemo(() => screenWidth >= CONSTANTS.SCREEN_BREAKPOINTS.LARGE, [screenWidth]);
+  
+  // Basit focus handler - useCallback ile optimize edildi
+  const handleInputFocus = useCallback((inputId) => {
     setFocusedInput(inputId);
-  };
+    // Otomatik scroll kaldırıldı - klavye açıldığında px yukarı kaydırma yok
+  }, []);
   
   // Basit blur handler
   const handleInputBlur = () => {
@@ -107,7 +174,8 @@ export default function App() {
     };
   };
 
-  const hesaplaRandiman = () => {
+  const hesaplaRandiman = useCallback(() => {
+    setIsCalculating(true);
     // ========== GİRDİ DEĞERLERİ ==========
     const k = parseFloat(findikAgirligi); // Kabuklu fındık numune ağırlığı
     const s = parseFloat(icFindikAgirligi); // Sağlam iç fındık
@@ -118,12 +186,22 @@ export default function App() {
 
     // ========== HATA KONTROLLERİ ==========
     if (!k || (!s && !saglamArtıBurusukDegeri)) {
-      Alert.alert(t.error || 'Hata', t.hataMesaji1 || 'Lütfen Kabuklu Fındık ve İç Fındık alanlarını doldurun.');
+      setIsCalculating(false);
+      Alert.alert(
+        t.error || 'Hata', 
+        t.hataMesaji1 || 'Lütfen Kabuklu Fındık ve İç Fındık alanlarını doldurun.',
+        [{ text: t.close || 'Tamam', style: 'default' }]
+      );
       return;
     }
 
     if (k <= 0 || s < 0 || c < 0) {
-      Alert.alert(t.error || 'Hata', t.hataMesaji2 || 'Ağırlık değerleri geçerli olmalıdır.');
+      setIsCalculating(false);
+      Alert.alert(
+        t.error || 'Hata', 
+        t.hataMesaji2 || 'Ağırlık değerleri geçerli olmalıdır.',
+        [{ text: t.close || 'Tamam', style: 'default' }]
+      );
       return;
     }
 
@@ -151,12 +229,22 @@ export default function App() {
 
     // Mantıksal kontroller
     if (s > m) {
-      Alert.alert(t.error || 'Hata', 'Sağlam iç fındık, sağlam + buruşuk değerinden büyük olamaz.');
+      setIsCalculating(false);
+      Alert.alert(
+        t.error || 'Hata', 
+        'Sağlam iç fındık, sağlam + buruşuk değerinden büyük olamaz.',
+        [{ text: t.close || 'Tamam', style: 'default' }]
+      );
       return;
     }
 
     if (m + c > k) {
-      Alert.alert(t.error || 'Hata', t.hataMesaji3 || 'İç fındık miktarı, kabuklu fındık miktarından fazla olamaz.');
+      setIsCalculating(false);
+      Alert.alert(
+        t.error || 'Hata', 
+        t.hataMesaji3 || 'İç fındık miktarı, kabuklu fındık miktarından fazla olamaz.',
+        [{ text: t.close || 'Tamam', style: 'default' }]
+      );
       return;
     }
 
@@ -196,21 +284,21 @@ export default function App() {
     const randimanDegeri = ((saglamIcEksikCuruk + 0.5 * b) / k) * 100;
     
     // 11. Randımana göre ayarlanmış kg fiyat
-    const ayarlanmisFiyatDegeri = p > 0 ? p * (randimanDegeri / 50) : 0;
+    const ayarlanmisFiyatDegeri = p > 0 ? p * (randimanDegeri / CONSTANTS.REFERENCE_RANDIMAN) : 0;
     
     // 12. Çürük kusur oranı > %5 ise ceza hesaplama
     let cezaOraniDegeri = 0;
     let cezaliFiyatDegeri = ayarlanmisFiyatDegeri;
     
-    if (curukKusurOraniDegeri > 5.0) {
-      // %2 katsayılı basit ceza örneği
-      cezaOraniDegeri = Math.max(0, (curukKusurOraniDegeri - 5.0) * 2);
+    if (curukKusurOraniDegeri > CONSTANTS.ROTTEN_PENALTY_THRESHOLD) {
+      // Ceza hesaplama
+      cezaOraniDegeri = Math.max(0, (curukKusurOraniDegeri - CONSTANTS.ROTTEN_PENALTY_THRESHOLD) * CONSTANTS.ROTTEN_PENALTY_MULTIPLIER);
       cezaliFiyatDegeri = ayarlanmisFiyatDegeri * (1 - cezaOraniDegeri / 100);
     }
     
     // Eski hesaplamalar (geriye dönük uyumluluk için)
     const normalRandimanDegeri = saglamIcOraniDegeri; // Sadece sağlam
-    const burusukIleRandimanDegeri = ((s + 0.5 * b) / k) * 100; // Sağlam + buruşuk*0.5
+    const burusukIleRandimanDegeri = ((saglamIcEksikCuruk + 0.5 * b) / k) * 100; // Sağlam (çürük düşülmüş) + buruşuk*0.5
     const curukIleRandimanDegeri = randimanDegeri; // Final randıman (çürük zaten randımana dahil değil)
     
     // ========== STATE GÜNCELLEMELERİ ==========
@@ -235,7 +323,10 @@ export default function App() {
     setCezaliFiyat(cezaOraniDegeri > 0 ? cezaliFiyatDegeri.toFixed(decimalPlaces) : null);
     
     setHesaplandi(true);
-  };
+    setShowHesaplamaDetaylari(false); // Hesaplama sonrası detayları kapalı başlat
+    // Hesaplama tamamlandıktan sonra loading state'i kapat
+    setTimeout(() => setIsCalculating(false), 100);
+  }, [findikAgirligi, icFindikAgirligi, elekAltiIcFindik, saglamArtıBurusuk, curukFindik, referansFiyat, decimalPlaces, t]);
 
   // Ondalık basamak değiştiğinde mevcut sonuçları güncelle
   useEffect(() => {
@@ -262,7 +353,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decimalPlaces]);
 
-  const temizle = () => {
+  const temizle = useCallback(() => {
     setFindikAgirligi('');
     setIcFindikAgirligi('');
     setElekAltiIcFindik('');
@@ -290,61 +381,111 @@ export default function App() {
     setCezaliFiyat(null);
     setHesaplandi(false);
     setFocusedInput(null);
-  };
+    setShowHesaplamaDetaylari(false);
+  }, []);
 
-  const getRandimanRenk = () => {
-    return getRandimanColor(randiman);
-  };
-
-  const getRandimanDurum = () => {
+  // Randıman renk ve durum - useMemo ile optimize edildi
+  const randimanRenk = useMemo(() => getRandimanColor(randiman), [randiman]);
+  
+  const randimanDurum = useMemo(() => {
     if (!randiman) return '';
     const deger = parseFloat(randiman);
-    if (deger >= 50) return t.normal;
+    if (deger >= CONSTANTS.RANDIMAN_THRESHOLDS.NORMAL) return t.normal;
     return t.normalDegerinAltinda;
-  };
+  }, [randiman, t.normal, t.normalDegerinAltinda]);
 
-  const getKalite = () => {
+  const kalite = useMemo(() => {
     if (!randiman) return '';
     const deger = parseFloat(randiman);
-    if (deger < 50) return 'Kötü';
-    if (deger >= 50 && deger <= 60) return 'Normal';
+    if (deger < CONSTANTS.RANDIMAN_THRESHOLDS.LOW) return 'Kötü';
+    if (deger >= CONSTANTS.RANDIMAN_THRESHOLDS.NORMAL && deger <= CONSTANTS.RANDIMAN_THRESHOLDS.GOOD) return 'Normal';
     return 'İyi';
-  };
+  }, [randiman]);
 
-  const getKaliteRenk = () => {
+  const kaliteRenk = useMemo(() => {
     if (!randiman) return Colors.neutral.gray.dark;
     const deger = parseFloat(randiman);
-    if (deger < 50) return Colors.status.error; // Kırmızı
-    if (deger >= 50 && deger <= 60) return Colors.primary.main; // Yeşil
+    if (deger < CONSTANTS.RANDIMAN_THRESHOLDS.LOW) return Colors.status.error; // Kırmızı
+    if (deger >= CONSTANTS.RANDIMAN_THRESHOLDS.NORMAL && deger <= CONSTANTS.RANDIMAN_THRESHOLDS.GOOD) return Colors.primary.main; // Yeşil
     return Colors.status.success; // Yeşil
-  };
+  }, [randiman]);
 
-  const isWeb = Platform.OS === 'web';
-  const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
-  const isVerySmallScreen = screenWidth <= 360;
-  const isSmallScreen = screenWidth < 375;
-  const isMediumScreen = screenWidth >= 375 && screenWidth < 768;
-  const isTablet = screenWidth >= 768;
-  const isLargeScreen = screenWidth >= 1024;
-  
-  // Başlık font boyutu - daha sade ve kompakt
-  const getTitleFontSize = () => {
+  // Başlık font boyutu - useMemo ile optimize edildi
+  const titleFontSize = useMemo(() => {
     if (isWeb) {
-      if (screenWidth >= 1024) return 22;
-      else if (screenWidth >= 768) return 20;
+      if (screenWidth >= CONSTANTS.SCREEN_BREAKPOINTS.LARGE) return 22;
+      else if (screenWidth >= CONSTANTS.SCREEN_BREAKPOINTS.MEDIUM) return 20;
       else if (screenWidth >= 600) return 18;
       else return 16;
     } else {
       if (screenWidth >= 414) return 18;
-      else if (screenWidth >= 375) return 16;
+      else if (screenWidth >= CONSTANTS.SCREEN_BREAKPOINTS.SMALL) return 16;
       else return 14;
     }
-  };
+  }, [isWeb, screenWidth]);
 
-  const WrapperComponent = isWeb ? View : KeyboardAvoidingView;
-  const wrapperProps = isWeb 
-    ? { style: [styles.container, { minHeight: '100vh' }] }
-    : { style: styles.container, behavior: Platform.OS === 'ios' ? 'padding' : 'height' };
+  // Wrapper component ve props - useMemo ile optimize edildi
+  const WrapperComponent = useMemo(() => 
+    isWeb ? View : (Platform.OS === 'ios' ? KeyboardAvoidingView : View), 
+    [isWeb]
+  );
+  
+  const wrapperProps = useMemo(() => {
+    if (isWeb) {
+      return { style: [styles.container, { minHeight: '100vh', backgroundColor: activeColors.primary.background }] };
+    } else if (Platform.OS === 'ios') {
+      return { 
+        style: [styles.container, { backgroundColor: activeColors.primary.background }], 
+        behavior: 'padding',
+        keyboardVerticalOffset: 0,
+        enabled: true
+      };
+    } else {
+      return { style: [styles.container, { backgroundColor: activeColors.primary.background }] };
+    }
+  }, [isWeb, activeColors.primary.background]);
+
+  // ScrollView contentContainerStyle - useMemo ile optimize edildi
+  const scrollContentStyle = useMemo(() => [
+    styles.scrollContent, 
+    isWeb && styles.scrollContentWeb,
+    {
+      // Sabit padding - klavye açıldığında scroll hareket etmesin
+      paddingBottom: isWeb 
+        ? CONSTANTS.PADDING_BOTTOM.WEB
+        : (Platform.OS === 'android' ? CONSTANTS.PADDING_BOTTOM.ANDROID : CONSTANTS.PADDING_BOTTOM.IOS),
+    }
+  ], [isWeb]);
+
+  // Splash Screen Component - koşullu render (tüm hook'lar çağrıldıktan sonra)
+  // Platform-agnostic: iOS, Android ve Web'de çalışır
+  if (showSplash) {
+    return (
+      <View style={styles.splashContainer}>
+        <StatusBar style="light" translucent={Platform.OS === 'android'} />
+        <LinearGradient
+          colors={activeColors.gradient.primary}
+          style={styles.splashGradient}
+        >
+          <Animated.View
+            style={[
+              styles.splashContent,
+              {
+                opacity: splashOpacity,
+                transform: [{ scale: splashScale }],
+              },
+            ]}
+          >
+            <Image
+              source={require('./assets/findik-randiman-logo.png')}
+              style={styles.splashLogo}
+              resizeMode="contain"
+            />
+          </Animated.View>
+        </LinearGradient>
+      </View>
+    );
+  }
 
   return (
     <WrapperComponent {...wrapperProps}>
@@ -354,32 +495,28 @@ export default function App() {
         style={styles.gradient}
       >
         <ScrollView
-          contentContainerStyle={[styles.scrollContent, isWeb && styles.scrollContentWeb]}
+          ref={scrollViewRef}
+          contentContainerStyle={scrollContentStyle}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode="none"
+          nestedScrollEnabled={true}
+          keyboardEventThrottle={16}
+          scrollEventThrottle={16}
+          scrollEnabled={true}
+          bounces={false}
         >
-          <View style={styles.header}>
-            <View style={[
-              styles.titleContainer,
+          <Text 
+            style={[
+              styles.cardTitle,
               { 
-                backgroundColor: 'rgba(200, 230, 201, 0.4)',  // Yeşil tonlu şeffaf arka plan
-                borderColor: 'rgba(46, 125, 50, 0.3)',  // Yeşil tonlu border
+                color: activeColors.neutral.white,
+                fontSize: isSmallScreen ? 18 : isTablet ? 24 : 20,
               }
-            ]}>
-              <Text 
-                style={[
-                  styles.title,
-                  { fontSize: getTitleFontSize() }
-                ]}
-                numberOfLines={1}
-                allowFontScaling={true}
-              >
-{t.appName}
-              </Text>
-            </View>
-          </View>
-
+            ]}
+          >
+            {t.appName}
+          </Text>
           <View style={[
             styles.card,
             { backgroundColor: activeColors.card?.background || activeColors.neutral.white },
@@ -452,7 +589,7 @@ export default function App() {
                   style={[styles.input, { color: activeColors.neutral.gray.darkest }]}
                   placeholder={t.ornek100}
                   placeholderTextColor={activeColors.neutral.gray.dark}
-                  keyboardType="numeric"
+                  keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
                   value={findikAgirligi}
                   onFocus={() => handleInputFocus('findikAgirligi')}
                   onBlur={handleInputBlur}
@@ -501,7 +638,7 @@ export default function App() {
                   style={[styles.input, { color: activeColors.neutral.gray.darkest }]}
                   placeholder={t.ornek45}
                   placeholderTextColor={activeColors.neutral.gray.dark}
-                  keyboardType="numeric"
+                  keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
                   value={icFindikAgirligi}
                   onFocus={() => handleInputFocus('icFindikAgirligi')}
                   onBlur={handleInputBlur}
@@ -530,7 +667,7 @@ export default function App() {
               </View>
 
               {/* Alt: Sağlam + Buruşuk */}
-              <View style={[styles.inputLabelContainer, { marginTop: 14 }]}>
+              <View style={[styles.inputLabelContainer, { marginTop: 16 }]}>
                 <Ionicons 
                   name="add-circle-outline" 
                   size={16} 
@@ -555,7 +692,7 @@ export default function App() {
                   style={[styles.input, { color: activeColors.neutral.gray.darkest }]}
                   placeholder={t.ornek45}
                   placeholderTextColor={activeColors.neutral.gray.dark}
-                  keyboardType="numeric"
+                  keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
                   value={saglamArtıBurusuk}
                   onFocus={() => handleInputFocus('saglamArtıBurusuk')}
                   onBlur={handleInputBlur}
@@ -584,7 +721,7 @@ export default function App() {
               </View>
 
               {/* Alt: Buruşuk Fındık Miktarı */}
-              <View style={[styles.inputLabelContainer, { marginTop: 14 }]}>
+              <View style={[styles.inputLabelContainer, { marginTop: 16 }]}>
                 <Ionicons 
                   name="remove-circle-outline" 
                   size={16} 
@@ -614,7 +751,7 @@ export default function App() {
                   ]}
                   placeholder={t.ornek5}
                   placeholderTextColor={activeColors.neutral.gray.dark}
-                  keyboardType="numeric"
+                  keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
                   value={burusukFindikMiktari}
                   editable={false}
                   returnKeyType="next"
@@ -661,7 +798,7 @@ export default function App() {
                   style={[styles.input, { color: activeColors.neutral.gray.darkest }]}
                   placeholder={t.ornek3}
                   placeholderTextColor={activeColors.neutral.gray.dark}
-                  keyboardType="numeric"
+                  keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
                   value={curukFindik}
                   onFocus={() => handleInputFocus('curukFindik')}
                   onBlur={handleInputBlur}
@@ -697,19 +834,21 @@ export default function App() {
                   isSmallScreen && styles.inputLabelSmall
                 ]}>{t.referansFiyat}</Text>
               </View>
-              <View style={[
-                styles.inputWrapper,
-                { 
-                  backgroundColor: activeColors.neutral.white, 
-                  borderColor: activeColors.neutral.gray.medium 
-                }
-              ]}>
+              <View 
+                ref={referansFiyatWrapperRef}
+                style={[
+                  styles.inputWrapper,
+                  { 
+                    backgroundColor: activeColors.neutral.white, 
+                    borderColor: activeColors.neutral.gray.medium 
+                  }
+                ]}>
                 <TextInput
                   ref={referansFiyatInputRef}
                   style={[styles.input, { color: activeColors.neutral.gray.darkest }]}
                   placeholder={t.ornek150}
                   placeholderTextColor={activeColors.neutral.gray.dark}
-                  keyboardType="numeric"
+                  keyboardType={Platform.OS === 'ios' ? 'decimal-pad' : 'numeric'}
                   value={referansFiyat}
                   onFocus={() => handleInputFocus('referansFiyat')}
                   onBlur={handleInputBlur}
@@ -731,21 +870,24 @@ export default function App() {
               </View>
             </View>
 
-            <View style={styles.buttonContainer}>
+            <View style={[
+              styles.buttonContainer,
+              isSmallScreen && styles.buttonContainerSmall,
+              isTablet && styles.buttonContainerTablet
+            ]}>
               <TouchableOpacity
-                  style={[
+                style={[
                   styles.button, 
                   styles.buttonPrimary,
+                  isSmallScreen && styles.buttonSmall,
+                  isTablet && styles.buttonTablet,
                   {
-                    borderWidth: 2,
-                    borderColor: (!findikAgirligi || !icFindikAgirligi) 
-                      ? activeColors.neutral.gray.medium
-                      : activeColors.primary.main,
+                    borderWidth: 0,
                   }
                 ]}
                 onPress={hesaplaRandiman}
                 activeOpacity={0.85}
-                disabled={!findikAgirligi || !icFindikAgirligi}
+                disabled={(!findikAgirligi || !icFindikAgirligi) || isCalculating}
                 accessibilityLabel={t.randimanHesapla}
                 accessibilityHint="Randıman hesaplamasını başlatır"
                 accessibilityRole="button"
@@ -754,20 +896,34 @@ export default function App() {
                   colors={(!findikAgirligi || !icFindikAgirligi) 
                     ? [activeColors.neutral.gray.medium, activeColors.neutral.gray.medium]
                     : activeColors.gradient.button}
-                  style={styles.buttonGradient}
+                  style={[
+                    styles.buttonGradient,
+                    isSmallScreen && styles.buttonGradientSmall,
+                    isTablet && styles.buttonGradientTablet
+                  ]}
                 >
-                  <Text style={[
-                    styles.buttonText, 
-                    isWeb && styles.buttonTextWeb
-                  ]}>
-                    {t.randimanHesapla}
-                  </Text>
+                  {isCalculating ? (
+                    <ActivityIndicator size="small" color={activeColors.neutral.white} />
+                  ) : (
+                    <Text style={[
+                      styles.buttonText, 
+                      isWeb && styles.buttonTextWeb,
+                      isSmallScreen && styles.buttonTextSmall,
+                      isTablet && styles.buttonTextTablet
+                    ]}>
+                      {t.randimanHesapla}
+                    </Text>
+                  )}
                 </LinearGradient>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[
                   styles.button, 
-                  styles.buttonSecondary
+                  styles.buttonSecondary,
+                  isSmallScreen && styles.buttonSmall,
+                  isSmallScreen && styles.buttonSecondarySmall,
+                  isTablet && styles.buttonTablet,
+                  isTablet && styles.buttonSecondaryTablet
                 ]}
                 onPress={temizle}
                 activeOpacity={0.85}
@@ -776,12 +932,21 @@ export default function App() {
                 accessibilityHint="Tüm input alanlarını temizler"
                 accessibilityRole="button"
               >
-                <Text style={[
-                  styles.buttonSecondaryText, 
-                  isWeb && styles.buttonTextWeb
+                <View style={[
+                  styles.buttonGradient,
+                  isSmallScreen && styles.buttonGradientSmall,
+                  isTablet && styles.buttonGradientTablet,
+                  { backgroundColor: 'transparent' }
                 ]}>
-                  {t.temizle}
-                </Text>
+                  <Text style={[
+                    styles.buttonSecondaryText, 
+                    isWeb && styles.buttonTextWeb,
+                    isSmallScreen && styles.buttonTextSmall,
+                    isTablet && styles.buttonTextTablet
+                  ]}>
+                    {t.temizle}
+                  </Text>
+                </View>
               </TouchableOpacity>
             </View>
 
@@ -791,7 +956,7 @@ export default function App() {
                   styles.resultCard,
                   { 
                     backgroundColor: activeColors.result?.background || activeColors.neutral.white,
-                    borderColor: getRandimanRenk()
+                    borderColor: randimanRenk
                   }
                 ]}>
                   {/* Başlık */}
@@ -839,7 +1004,7 @@ export default function App() {
                             isSmallScreen && styles.resultCardLabelSmall,
                             isTablet && styles.resultCardLabelTablet,
                             { 
-                              color: getRandimanRenk(),
+                              color: randimanRenk,
                               textAlign: 'center'
                             }
                           ]}>
@@ -854,7 +1019,7 @@ export default function App() {
                             isVerySmallScreen && styles.resultCardValueVerySmall,
                             isSmallScreen && styles.resultCardValueSmall,
                             isTablet && styles.resultCardValueTablet,
-                            { color: getRandimanRenk() }
+                            { color: randimanRenk }
                           ]}>
                           %{randiman}
                         </Text>
@@ -862,15 +1027,15 @@ export default function App() {
                           const randimanDegeri = parseFloat(randiman);
                           let durumText = '';
                           let durumRenk = activeColors.neutral.gray.darker;
-                          if (randimanDegeri === 50) {
+                          if (randimanDegeri === CONSTANTS.RANDIMAN_THRESHOLDS.NORMAL) {
                             durumText = 'Normal';
-                            durumRenk = activeColors.neutral.gray.darker;
-                          } else if (randimanDegeri < 50) {
+                            durumRenk = activeColors.status.success || activeColors.primary.main;
+                          } else if (randimanDegeri < CONSTANTS.RANDIMAN_THRESHOLDS.LOW) {
                             durumText = 'Düşük';
                             durumRenk = activeColors.status.error;
                           } else {
                             durumText = 'İyi';
-                            durumRenk = activeColors.status.success || getRandimanRenk();
+                            durumRenk = activeColors.status.success || randimanRenk;
                           }
                           return (
                             <Text style={[
@@ -881,7 +1046,7 @@ export default function App() {
                               { color: durumRenk }
                             ]}>
                               {durumText}
-                            </Text>
+                        </Text>
                           );
                         })()}
                       </View>
@@ -944,26 +1109,39 @@ export default function App() {
                   </View>
 
                   {/* Hesaplama Detayları Tablosu */}
-                  <View style={[styles.infoContainer, { marginTop: 24 }]}>
-                    <View style={[
-                      styles.tableHeader,
-                      isSmallScreen && styles.tableHeaderSmall,
-                      isTablet && styles.tableHeaderTablet,
-                      { backgroundColor: activeColors.primary.main }
-                    ]}>
+                  <View style={[styles.infoContainer, { marginTop: 16 }]}>
+                    <TouchableOpacity
+                      style={[
+                        styles.tableHeader,
+                        isSmallScreen && styles.tableHeaderSmall,
+                        isTablet && styles.tableHeaderTablet,
+                        { backgroundColor: activeColors.primary.main }
+                      ]}
+                      onPress={() => setShowHesaplamaDetaylari(!showHesaplamaDetaylari)}
+                      activeOpacity={0.8}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                        <Ionicons 
+                          name="list-outline" 
+                          size={isSmallScreen ? 14 : isTablet ? 18 : 16} 
+                          color={activeColors.neutral.white}
+                          style={{ marginRight: 8 }}
+                        />
+                        <Text style={[
+                          styles.tableHeaderText,
+                          isSmallScreen && styles.tableHeaderTextSmall,
+                          isTablet && styles.tableHeaderTextTablet
+                        ]}>{t.hesaplamaDetaylari}</Text>
+                      </View>
                       <Ionicons 
-                        name="list-outline" 
-                        size={isSmallScreen ? 14 : isTablet ? 18 : 16} 
+                        name={showHesaplamaDetaylari ? "chevron-up" : "chevron-down"} 
+                        size={isSmallScreen ? 16 : isTablet ? 20 : 18} 
                         color={activeColors.neutral.white}
-                        style={{ marginRight: 8 }}
                       />
-                      <Text style={[
-                        styles.tableHeaderText,
-                        isSmallScreen && styles.tableHeaderTextSmall,
-                        isTablet && styles.tableHeaderTextTablet
-                      ]}>{t.hesaplamaDetaylari}</Text>
-                    </View>
+                    </TouchableOpacity>
                     
+                    {showHesaplamaDetaylari && (
+                      <>
                     {/* 1. GİRDİLER - Ağırlıklar (Gram) */}
                     <TouchableOpacity 
                       activeOpacity={0.7}
@@ -983,13 +1161,13 @@ export default function App() {
                         isSmallScreen && styles.tableLabelSmall,
                         isTablet && styles.tableLabelTablet,
                         { color: activeColors.neutral.gray.darker }
-                      ]}>Kabuklu Fındık</Text>
+                      ]}>{t.kabukluFindikTable}</Text>
                       <Text style={[
                         styles.tableValue,
                         isSmallScreen && styles.tableValueSmall,
                         isTablet && styles.tableValueTablet,
                         { color: activeColors.neutral.gray.darkest }
-                      ]}>{findikAgirligi} Gr</Text>
+                      ]}>{findikAgirligi ? `${findikAgirligi} Gr` : '-'}</Text>
                     </TouchableOpacity>
                     <View style={[
                       styles.tableDivider,
@@ -1021,7 +1199,7 @@ export default function App() {
                         isSmallScreen && styles.tableValueSmall,
                         isTablet && styles.tableValueTablet,
                         { color: activeColors.neutral.gray.darkest }
-                      ]}>{icFindikAgirligi} Gr</Text>
+                      ]}>{icFindikAgirligi ? `${icFindikAgirligi} Gr` : '-'}</Text>
                     </TouchableOpacity>
                     <View style={[
                       styles.tableDivider,
@@ -1053,27 +1231,25 @@ export default function App() {
                         isSmallScreen && styles.tableValueSmall,
                         isTablet && styles.tableValueTablet,
                         { color: activeColors.neutral.gray.darkest }
-                      ]}>{elekAltiIcFindik || '0'} Gr</Text>
+                      ]}>{burusukFindikMiktari && parseFloat(burusukFindikMiktari) > 0 ? `${burusukFindikMiktari} Gr` : '-'}</Text>
                     </TouchableOpacity>
-                    {curukFindik && parseFloat(curukFindik) > 0 && (
-                      <>
-                        <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
-                        <TouchableOpacity 
-                          activeOpacity={0.7}
-                          onPress={() => setFocusedRow(focusedRow === 'curuk' ? null : 'curuk')}
-                          style={[
-                            styles.tableRow,
-                            { 
-                              backgroundColor: focusedRow === 'curuk' 
-                                ? activeColors.primary.lightest 
-                                : activeColors.neutral.white 
-                            }
-                          ]}>
-                          <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.curukFindikTable}</Text>
-                          <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>{curukFindik} Gr</Text>
-                        </TouchableOpacity>
-                      </>
-                    )}
+                    <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
+                    <TouchableOpacity 
+                      activeOpacity={0.7}
+                      onPress={() => setFocusedRow(focusedRow === 'curuk' ? null : 'curuk')}
+                      style={[
+                        styles.tableRow,
+                        { 
+                          backgroundColor: focusedRow === 'curuk' 
+                            ? activeColors.primary.lightest 
+                            : activeColors.neutral.white 
+                        }
+                      ]}>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.curukFindikTable}</Text>
+                      <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
+                        {curukFindik && parseFloat(curukFindik) > 0 ? `${curukFindik} Gr` : '-'}
+                      </Text>
+                    </TouchableOpacity>
                     
                     {/* 2. HESAPLANAN AĞIRLIKLAR */}
                     <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
@@ -1088,9 +1264,9 @@ export default function App() {
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Toplam İç</Text>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.toplamIc}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        {toplamIc || '0.00'} Gr
+                        {toplamIc ? `${toplamIc} Gr` : '-'}
                       </Text>
                     </TouchableOpacity>
                     <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
@@ -1107,7 +1283,7 @@ export default function App() {
                       ]}>
                       <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.kabuk}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        {kabukAtik || '0.00'} Gr
+                        {kabukAtik ? `${kabukAtik} Gr` : '-'}
                       </Text>
                     </TouchableOpacity>
                     
@@ -1124,9 +1300,9 @@ export default function App() {
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Toplam İç Oranı</Text>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.toplamIcOrani}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        %{toplamIcOrani || '0.00'}
+                        {toplamIcOrani ? `%${toplamIcOrani}` : '-'}
                       </Text>
                     </TouchableOpacity>
                     <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
@@ -1141,9 +1317,9 @@ export default function App() {
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Kullanılabilir İç Oranı</Text>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.kullanilabilirIcOrani}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        %{kullanilabilirIcOrani || '0.00'}
+                        {kullanilabilirIcOrani ? `%${kullanilabilirIcOrani}` : '-'}
                       </Text>
                     </TouchableOpacity>
                     <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
@@ -1158,9 +1334,9 @@ export default function App() {
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Sağlam İç Oranı</Text>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.saglamIcOrani}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        %{saglamIcOrani || '0.00'}
+                        {saglamIcOrani ? `%${saglamIcOrani}` : '-'}
                       </Text>
                     </TouchableOpacity>
                     <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
@@ -1175,50 +1351,45 @@ export default function App() {
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Buruşuk İç Oranı</Text>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.burusukIcOrani}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        %{burusukIcOrani || '0.00'}
+                        {(elekAltiIcFindik && parseFloat(elekAltiIcFindik) > 0) || (burusukFindikMiktari && parseFloat(burusukFindikMiktari) > 0) ? (burusukIcOrani ? `%${burusukIcOrani}` : '-') : '-'}
                       </Text>
                     </TouchableOpacity>
-                    {curukFindik && parseFloat(curukFindik) > 0 && (
-                      <>
-                        <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
-                        <TouchableOpacity 
-                          activeOpacity={0.7}
-                          onPress={() => setFocusedRow(focusedRow === 'curukIcOrani' ? null : 'curukIcOrani')}
-                          style={[
-                            styles.tableRow,
-                            { 
-                              backgroundColor: focusedRow === 'curukIcOrani' 
-                                ? activeColors.primary.lightest 
-                                : activeColors.neutral.white 
-                            }
-                          ]}>
-                          <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Çürük İç Oranı</Text>
-                          <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                            %{curukIcOrani || '0.00'}
-                          </Text>
-                        </TouchableOpacity>
-                        <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
-                        <TouchableOpacity 
-                          activeOpacity={0.7}
-                          onPress={() => setFocusedRow(focusedRow === 'curukKusurOrani' ? null : 'curukKusurOrani')}
-                          style={[
-                            styles.tableRow,
-                            { 
-                              backgroundColor: focusedRow === 'curukKusurOrani' 
-                                ? activeColors.primary.lightest 
-                                : activeColors.neutral.white 
-                            }
-                          ]}>
-                          <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Çürük Kusur Oranı</Text>
-                          <Text style={[styles.tableValue, { color: parseFloat(curukKusurOrani || 0) > 5 ? activeColors.status.error : activeColors.neutral.gray.darkest }]}>
-                            %{curukKusurOrani || '0.00'}
-                            {parseFloat(curukKusurOrani || 0) > 5 && ' ⚠️'}
-                          </Text>
-                        </TouchableOpacity>
-                      </>
-                    )}
+                    <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
+                    <TouchableOpacity 
+                      activeOpacity={0.7}
+                      onPress={() => setFocusedRow(focusedRow === 'curukIcOrani' ? null : 'curukIcOrani')}
+                      style={[
+                        styles.tableRow,
+                        { 
+                          backgroundColor: focusedRow === 'curukIcOrani' 
+                            ? activeColors.primary.lightest 
+                            : activeColors.neutral.white 
+                        }
+                      ]}>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.curukIcOrani}</Text>
+                      <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
+                        {curukFindik && parseFloat(curukFindik) > 0 ? `%${curukIcOrani || '0.00'}` : '-'}
+                      </Text>
+                    </TouchableOpacity>
+                    <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
+                    <TouchableOpacity 
+                      activeOpacity={0.7}
+                      onPress={() => setFocusedRow(focusedRow === 'curukKusurOrani' ? null : 'curukKusurOrani')}
+                      style={[
+                        styles.tableRow,
+                        { 
+                          backgroundColor: focusedRow === 'curukKusurOrani' 
+                            ? activeColors.primary.lightest 
+                            : activeColors.neutral.white 
+                        }
+                      ]}>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.curukKusurOrani}</Text>
+                      <Text style={[styles.tableValue, { color: curukFindik && parseFloat(curukFindik) > 0 && parseFloat(curukKusurOrani || 0) > 5 ? activeColors.status.error : activeColors.neutral.gray.darkest }]}>
+                        {curukFindik && parseFloat(curukFindik) > 0 ? `%${curukKusurOrani || '0.00'}${parseFloat(curukKusurOrani || 0) > 5 ? ' ⚠️' : ''}` : '-'}
+                      </Text>
+                    </TouchableOpacity>
                     <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
                     <TouchableOpacity 
                       activeOpacity={0.7}
@@ -1231,9 +1402,9 @@ export default function App() {
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Kabuk Oranı</Text>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.kabukOrani}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        %{kabukOrani || '0.00'}
+                        {kabukOrani ? `%${kabukOrani}` : '-'}
                       </Text>
                     </TouchableOpacity>
                     
@@ -1250,9 +1421,9 @@ export default function App() {
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Normal Randıman</Text>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.normalRandiman}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        %{normalRandiman || '0.00'}
+                        {normalRandiman ? `%${normalRandiman}` : '-'}
                       </Text>
                     </TouchableOpacity>
                     <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
@@ -1267,9 +1438,9 @@ export default function App() {
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Buruşuk ile Randıman</Text>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.burusukIleRandiman}</Text>
                       <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                        %{burusukIleRandiman || '0.00'}
+                        {(elekAltiIcFindik && parseFloat(elekAltiIcFindik) > 0) || (burusukFindikMiktari && parseFloat(burusukFindikMiktari) > 0) ? (burusukIleRandiman ? `%${burusukIleRandiman}` : '-') : '-'}
                       </Text>
                     </TouchableOpacity>
                     <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
@@ -1278,81 +1449,79 @@ export default function App() {
                       onPress={() => setFocusedRow(focusedRow === 'curukIleRandiman' ? null : 'curukIleRandiman')}
                       style={[
                         styles.tableRow,
-                        yeniFiyat ? {} : styles.tableRowLast,
+                        (!yeniFiyat && !referansFiyat) ? styles.tableRowLast : {},
                         { 
                           backgroundColor: focusedRow === 'curukIleRandiman' 
                             ? activeColors.primary.lightest 
                             : activeColors.neutral.white 
                         }
                       ]}>
-                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Çürük ile Randıman</Text>
-                      <Text style={[styles.tableValue, { color: getRandimanRenk() }]}>
-                        %{curukIleRandiman || randiman || '0.00'}
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.curukIleRandiman}</Text>
+                      <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
+                        {curukFindik && parseFloat(curukFindik) > 0 ? `%${curukIleRandiman || randiman || '0.00'}` : (randiman ? `%${randiman}` : '-')}
                       </Text>
                     </TouchableOpacity>
                     
                     {/* 5. FİYAT BİLGİLERİ */}
-                    {yeniFiyat && (
+                    <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
+                    <TouchableOpacity 
+                      activeOpacity={0.7}
+                      onPress={() => setFocusedRow(focusedRow === 'referansFiyat' ? null : 'referansFiyat')}
+                      style={[
+                        styles.tableRow,
+                        { 
+                          backgroundColor: focusedRow === 'referansFiyat' 
+                            ? activeColors.primary.lightest 
+                            : activeColors.neutral.white 
+                        }
+                      ]}>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.elliRandimanFiyat}</Text>
+                      <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
+                        {referansFiyat ? `${referansFiyat} TL/kg` : '-'}
+                      </Text>
+                    </TouchableOpacity>
+                    <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
+                    <TouchableOpacity 
+                      activeOpacity={0.7}
+                      onPress={() => setFocusedRow(focusedRow === 'ayarlanmisFiyat' ? null : 'ayarlanmisFiyat')}
+                      style={[
+                        styles.tableRow,
+                        cezaliFiyat ? {} : styles.tableRowLast,
+                        { 
+                          backgroundColor: focusedRow === 'ayarlanmisFiyat' 
+                            ? activeColors.primary.lightest 
+                            : activeColors.neutral.white 
+                        }
+                      ]}>
+                      <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.ayarlanmisFiyat}</Text>
+                      <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
+                        {yeniFiyat ? `${yeniFiyat} TL/kg` : '-'}
+                      </Text>
+                    </TouchableOpacity>
+                    {cezaliFiyat ? (
                       <>
                         <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
                         <TouchableOpacity 
                           activeOpacity={0.7}
-                          onPress={() => setFocusedRow(focusedRow === 'referansFiyat' ? null : 'referansFiyat')}
+                          onPress={() => setFocusedRow(focusedRow === 'cezaliFiyat' ? null : 'cezaliFiyat')}
                           style={[
                             styles.tableRow,
+                            styles.tableRowLast,
                             { 
-                              backgroundColor: focusedRow === 'referansFiyat' 
+                              backgroundColor: focusedRow === 'cezaliFiyat' 
                                 ? activeColors.primary.lightest 
                                 : activeColors.neutral.white 
                             }
                           ]}>
-                          <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>50 Randıman Fiyat</Text>
-                          <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                            {referansFiyat} TL/kg
+                          <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>{t.cezaUygulanmisFiyat}</Text>
+                          <Text style={[styles.tableValue, { color: activeColors.status.error }]}>
+                            {cezaliFiyat} TL/kg (Ceza: %{cezaOrani})
                           </Text>
                         </TouchableOpacity>
-                        <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
-                        <TouchableOpacity 
-                          activeOpacity={0.7}
-                          onPress={() => setFocusedRow(focusedRow === 'ayarlanmisFiyat' ? null : 'ayarlanmisFiyat')}
-                          style={[
-                            styles.tableRow,
-                            cezaliFiyat ? {} : styles.tableRowLast,
-                            { 
-                              backgroundColor: focusedRow === 'ayarlanmisFiyat' 
-                                ? activeColors.primary.lightest 
-                                : activeColors.neutral.white 
-                            }
-                          ]}>
-                          <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Ayarlanmış Fiyat</Text>
-                          <Text style={[styles.tableValue, { color: activeColors.neutral.gray.darkest }]}>
-                            {yeniFiyat} TL/kg
-                          </Text>
-                        </TouchableOpacity>
-                        {cezaliFiyat && (
-                          <>
-                            <View style={[styles.tableDivider, { backgroundColor: activeColors.neutral.gray.light }]} />
-                            <TouchableOpacity 
-                              activeOpacity={0.7}
-                              onPress={() => setFocusedRow(focusedRow === 'cezaliFiyat' ? null : 'cezaliFiyat')}
-                              style={[
-                                styles.tableRow,
-                                styles.tableRowLast,
-                                { 
-                                  backgroundColor: focusedRow === 'cezaliFiyat' 
-                                    ? activeColors.primary.lightest 
-                                    : activeColors.neutral.white 
-                                }
-                              ]}>
-                              <Text style={[styles.tableLabel, { color: activeColors.neutral.gray.darker }]}>Ceza Uygulanmış Fiyat</Text>
-                              <Text style={[styles.tableValue, { color: activeColors.status.error }]}>
-                                {cezaliFiyat} TL/kg (Ceza: %{cezaOrani})
-                              </Text>
-                            </TouchableOpacity>
-                          </>
-                        )}
                       </>
-                    )}
+                    ) : null}
+                    </>
+                  )}
                   </View>
                 </View>
               </View>
@@ -1385,6 +1554,36 @@ export default function App() {
                 {t.settings}
               </Text>
             </TouchableOpacity>
+            
+            {/* Uygulama Amacı */}
+            <View style={[
+              styles.appPurposeCard,
+              {
+                backgroundColor: activeColors.neutral.white,
+                borderColor: activeColors.primary.lightest,
+              }
+            ]}>
+              <View style={styles.appPurposeHeader}>
+                <Ionicons 
+                  name="information-circle-outline" 
+                  size={20} 
+                  color={activeColors.primary.main} 
+                  style={{ marginRight: 8 }}
+                />
+                <Text style={[
+                  styles.appPurposeTitle,
+                  { color: activeColors.primary.dark }
+                ]}>
+                  {t.uygulamaAmaci}
+                </Text>
+              </View>
+              <Text style={[
+                styles.appPurposeDesc,
+                { color: activeColors.neutral.gray.darker }
+              ]}>
+                {t.uygulamaAmaciDesc}
+              </Text>
+            </View>
           </View>
         </ScrollView>
       </LinearGradient>
@@ -1625,8 +1824,8 @@ export default function App() {
                     onPress={() => {
                       setContactInfo({
                         type: t.email,
-                        address: 'bahadir.bekdemir@example.com',
-                        url: 'mailto:bahadir.bekdemir@example.com',
+                        address: 'bahadir.b.bekdemir@hotmail.com',
+                        url: 'mailto:bahadir.b.bekdemir@hotmail.com',
                         icon: 'mail'
                       });
                       setShowContactModal(true);
@@ -1650,8 +1849,8 @@ export default function App() {
                     onPress={() => {
                       setContactInfo({
                         type: t.linkedin,
-                        address: 'linkedin.com/in/bahadir-bekdemir',
-                        url: 'https://www.linkedin.com/in/bahadir-bekdemir',
+                        address: 'linkedin.com/in/bahadir-b-bekdemir',
+                        url: 'https://www.linkedin.com/in/bahadir-b-bekdemir',
                         icon: 'logo-linkedin'
                       });
                       setShowContactModal(true);
@@ -1675,8 +1874,8 @@ export default function App() {
                     onPress={() => {
                       setContactInfo({
                         type: t.github,
-                        address: 'github.com/bahadirbekdemir',
-                        url: 'https://github.com/bahadirbekdemir',
+                        address: 'github.com/bahadir-b-bekdemir',
+                        url: 'https://github.com/bahadir-b-bekdemir',
                         icon: 'logo-github'
                       });
                       setShowContactModal(true);
@@ -1695,8 +1894,8 @@ export default function App() {
                     onPress={() => {
                       setContactInfo({
                         type: t.instagram,
-                        address: 'instagram.com/bahadirbekdemir',
-                        url: 'https://www.instagram.com/bahadirbekdemir',
+                        address: 'instagram.com/lbahadir.b.bekdemir',
+                        url: 'https://www.instagram.com/lbahadir.b.bekdemir',
                         icon: 'logo-instagram'
                       });
                       setShowContactModal(true);
@@ -2026,7 +2225,13 @@ export default function App() {
                   ]}
                   onPress={async () => {
                     try {
-                      await Clipboard.setString(contactInfo.address);
+                      if (Platform.OS === 'web') {
+                        await navigator.clipboard.writeText(contactInfo.address);
+                      } else {
+                        // React Native için Clipboard API kullanılamıyor, alternatif çözüm
+                        Alert.alert(t.error || 'Hata', 'Bu özellik şu anda sadece web versiyonunda çalışmaktadır.');
+                        return;
+                      }
                       Alert.alert(t.success || 'Başarılı', t.kopyalandi || 'Adres panoya kopyalandı');
                     } catch (error) {
                       Alert.alert(t.error || 'Hata', 'Kopyalama başarısız oldu');
@@ -2093,51 +2298,53 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: Colors.primary.background,
   },
   gradient: {
     flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
-    padding: 14,
-    paddingTop: 42,
-    paddingBottom: 20,
+    padding: 16,
+    paddingTop: 40,
+    paddingBottom: 16,
+    backgroundColor: 'transparent',
   },
   scrollContentWeb: {
     maxWidth: 650,
     width: '100%',
     alignSelf: 'center',
-    paddingTop: 28,
-    paddingBottom: 28,
-    paddingHorizontal: 20,
+    paddingTop: 32,
+    paddingBottom: 32,
+    paddingHorizontal: 24,
   },
   header: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
-    paddingHorizontal: 14,
+    marginBottom: 24,
+    paddingHorizontal: 16,
     width: '100%',
-    minHeight: 42,
+    minHeight: 48,
   },
   titleContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(200, 230, 201, 0.4)',  // Yeşil tonlu şeffaf arka plan
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    backdropFilter: 'blur(10px)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(46, 125, 50, 0.3)',  // Yeşil tonlu border
-    shadowColor: Colors.shadow.light,
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    width: '100%',
+  },
+  titleUnderlineWrapper: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 12,
+  },
+  titleUnderline: {
+    width: 50,
+    height: 4,
+    borderRadius: 100,
+    transform: [{ scaleY: 0.3 }],
   },
   titleIcon: {
     opacity: 1,
@@ -2159,9 +2366,17 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
+  cardTitle: {
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: 5,
+    width: '100%',
+    letterSpacing: 0.5,
+  },
   card: {
     borderRadius: 20,
-    padding: 20,
+    padding: 24,
+    paddingBottom: 16,
     shadowColor: Colors.shadow.default,
     shadowOffset: {
       width: 0,
@@ -2177,21 +2392,21 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(46, 125, 50, 0.15)',
   },
   cardSmall: {
-    padding: 14,
-    borderRadius: 14,
+    padding: 16,
+    borderRadius: 16,
   },
   cardTablet: {
-    padding: 20,
+    padding: 32,
   },
   inputGroup: {
-    marginBottom: 18,
+    marginBottom: 24,
     width: '100%',
     minWidth: 0,
   },
   inputLabelContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 9,
+    marginBottom: 8,
     width: '100%',
     minWidth: 0,
   },
@@ -2211,23 +2426,23 @@ const styles = StyleSheet.create({
   },
   quickSelectContainer: {
     flexDirection: 'row',
-    marginBottom: 10,
+    marginBottom: 12,
     width: '100%',
     minWidth: 0,
-    gap: 10,
+    gap: 8,
   },
   quickSelectButton: {
     flex: 1,
     flexShrink: 1,
     backgroundColor: Colors.primary.lightest,
-    borderRadius: 11,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: Colors.primary.main,
-    minHeight: 42,
+    minHeight: 44,
     minWidth: 0,
     shadowColor: Colors.primary.main,
     shadowOffset: {
@@ -2240,7 +2455,7 @@ const styles = StyleSheet.create({
   },
   quickSelectText: {
     color: Colors.primary.dark,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '600',
     textAlign: 'center',
     flexWrap: 'wrap',
@@ -2277,14 +2492,14 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     flexShrink: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 15,
-    fontSize: 15,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    fontSize: 16,
     color: Colors.neutral.gray.darkest,
     minHeight: 44,
     maxHeight: 52,
     minWidth: 0,
-    lineHeight: 20,
+    lineHeight: 22,
   },
   inputWrapperReadOnly: {
     backgroundColor: Colors.neutral.gray.lightest || '#F5F5F5',
@@ -2299,88 +2514,93 @@ const styles = StyleSheet.create({
   },
   inputSuffix: {
     flexShrink: 0,
-    paddingRight: 14,
+    paddingRight: 16,
     paddingLeft: 8,
     fontSize: 13,
     color: Colors.neutral.gray.darker,
     fontWeight: '600',
-    minWidth: 70,
+    minWidth: 72,
     textAlign: 'right',
     letterSpacing: 0.2,
   },
   buttonContainer: {
     flexDirection: 'row',
-    marginTop: 16,
-    marginBottom: 22,
-    gap: 14,
-    alignItems: 'stretch',
+    marginTop: 8,
+    marginBottom: 24,
+    gap: 12,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    width: '100%',
   },
   button: {
-    borderRadius: 13,
+    borderRadius: 12,
     overflow: 'hidden',
-    flex: 1,
-    minWidth: 0,
-    borderWidth: 2,
-    shadowColor: Colors.shadow.default,
-    shadowOffset: {
-      width: 0,
-      height: 3,
-    },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  buttonPrimary: {
-    borderColor: Colors.primary.main,
-  },
-  buttonSecondary: {
-    backgroundColor: Colors.neutral.white,
-    borderWidth: 1.5,
-    borderColor: Colors.primary.dark,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flex: 0,
+    width: '48%',
+    minWidth: '48%',
+    maxWidth: '48%',
+    height: 48,
+    borderWidth: 0,
+    alignItems: 'stretch',
     justifyContent: 'center',
-    minHeight: 48,
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    flex: 1,
-    minWidth: 0,
     shadowColor: Colors.shadow.default,
     shadowOffset: {
       width: 0,
       height: 2,
     },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.15,
     shadowRadius: 4,
+    elevation: 3,
+  },
+  buttonPrimary: {
+    borderColor: 'transparent',
+  },
+  buttonSecondary: {
+    backgroundColor: Colors.neutral.gray.lightest || '#F5F5F5',
+    borderWidth: 0,
+    overflow: 'visible',
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
     elevation: 2,
+  },
+  buttonSecondarySmall: {
+    height: 44,
+    width: '48%',
+  },
+  buttonSecondaryTablet: {
+    height: 52,
+    width: '48%',
   },
   buttonGradient: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    minHeight: 48,
+    height: 48,
+    paddingHorizontal: 16,
     flex: 1,
+    width: '100%',
+    borderRadius: 12,
   },
   buttonText: {
     color: Colors.neutral.white,
     fontSize: 14,
     fontWeight: '600',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
     textAlign: 'center',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
+    includeFontPadding: false,
   },
   buttonTextWeb: {
     fontSize: 15,
   },
   buttonSecondaryText: {
-    color: Colors.primary.dark,
+    color: Colors.neutral.gray.darkest,
     fontSize: 14,
     fontWeight: '600',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
     textAlign: 'center',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
+    includeFontPadding: false,
   },
   buttonDisabled: {
     opacity: 0.6,
@@ -2388,12 +2608,47 @@ const styles = StyleSheet.create({
   buttonTextDisabled: {
     opacity: 0.7,
   },
+  // Responsive Button Styles
+  buttonContainerSmall: {
+    gap: 10,
+    marginTop: 8,
+    marginBottom: 20,
+  },
+  buttonContainerTablet: {
+    gap: 14,
+    marginTop: 12,
+    marginBottom: 28,
+  },
+  buttonSmall: {
+    borderRadius: 10,
+    height: 44,
+    width: '48%',
+  },
+  buttonTablet: {
+    borderRadius: 14,
+    height: 52,
+    width: '48%',
+  },
+  buttonGradientSmall: {
+    height: 44,
+    paddingHorizontal: 14,
+  },
+  buttonGradientTablet: {
+    height: 52,
+    paddingHorizontal: 18,
+  },
+  buttonTextSmall: {
+    fontSize: 13,
+  },
+  buttonTextTablet: {
+    fontSize: 16,
+  },
   resultContainer: {
-    marginTop: 26,
+    marginTop: 24,
   },
   resultCard: {
     borderRadius: 20,
-    padding: 20,
+    padding: 24,
     borderWidth: 2,
     marginBottom: 16,
     shadowColor: Colors.shadow.default,
@@ -2409,17 +2664,17 @@ const styles = StyleSheet.create({
   resultHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   resultHeaderText: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '600',
     color: Colors.primary.dark,
     letterSpacing: 0.3,
   },
   resultCardsContainer: {
     width: '100%',
-    marginVertical: 12,
+    marginVertical: 16,
     paddingHorizontal: 0,
   },
   resultCardsContainerVerySmall: {
@@ -2459,14 +2714,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   resultCardSecond: {
-    marginLeft: 12,
+    marginLeft: 16,
   },
   resultCardSecondSmall: {
     marginLeft: 0,
-    marginTop: 12,
+    marginTop: 16,
   },
   resultCardSecondTablet: {
-    marginLeft: 16,
+    marginLeft: 24,
   },
   // Responsive Result Card Styles
   resultCardsRowSmall: {
@@ -2478,24 +2733,24 @@ const styles = StyleSheet.create({
   resultCardVerySmall: {
     minWidth: '100%',
     maxWidth: '100%',
-    padding: 12,
+    padding: 16,
     marginLeft: 0,
     marginRight: 0,
-    marginBottom: 8,
+    marginBottom: 16,
     flex: 0,
   },
   resultCardSmall: {
     minWidth: '100%',
     maxWidth: '100%',
-    padding: 16,
+    padding: 20,
     marginLeft: 0,
     marginRight: 0,
-    marginBottom: 8,
+    marginBottom: 16,
     flex: 0,
   },
   resultCardTablet: {
     minWidth: 0,
-    padding: 24,
+    padding: 32,
     flex: 1,
   },
   resultCardLabelVerySmall: {
@@ -2531,27 +2786,27 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   resultCardStatusVerySmall: {
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 0,
   },
   resultCardStatusSmall: {
-    fontSize: 12,
+    fontSize: 13,
     marginTop: 0,
   },
   resultCardStatusTablet: {
-    fontSize: 14,
+    fontSize: 15,
     marginTop: 2,
   },
   resultCardUnitVerySmall: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  resultCardUnitSmall: {
     fontSize: 13,
     marginTop: 2,
   },
+  resultCardUnitSmall: {
+    fontSize: 14,
+    marginTop: 2,
+  },
   resultCardUnitTablet: {
-    fontSize: 15,
+    fontSize: 16,
     marginTop: 4,
   },
   resultCardLabel: {
@@ -2574,7 +2829,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   resultCardStatus: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
     letterSpacing: 0.2,
     textAlign: 'center',
@@ -2582,7 +2837,7 @@ const styles = StyleSheet.create({
     marginTop: 0,
   },
   resultCardUnit: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '500',
     letterSpacing: 0.2,
     textAlign: 'center',
@@ -2803,11 +3058,12 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 0,
     width: '100%',
+    marginTop: 16,
   },
   tableHeader: {
     padding: 16,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     flexDirection: 'row',
     shadowColor: 'transparent',
     shadowOffset: {
@@ -2835,7 +3091,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 20,
     backgroundColor: Colors.neutral.white,
-    minHeight: 52,
+    minHeight: 56,
   },
   tableRowLast: {
     borderBottomLeftRadius: 12,
@@ -2864,10 +3120,10 @@ const styles = StyleSheet.create({
   },
   // Responsive Table Styles
   tableHeaderSmall: {
-    padding: 12,
+    padding: 14,
   },
   tableHeaderTablet: {
-    padding: 20,
+    padding: 24,
   },
   tableHeaderTextSmall: {
     fontSize: 14,
@@ -2876,14 +3132,14 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   tableRowSmall: {
-    paddingVertical: 12,
+    paddingVertical: 14,
     paddingHorizontal: 16,
-    minHeight: 44,
+    minHeight: 48,
   },
   tableRowTablet: {
-    paddingVertical: 18,
+    paddingVertical: 20,
     paddingHorizontal: 24,
-    minHeight: 56,
+    minHeight: 64,
   },
   tableLabelSmall: {
     fontSize: 13,
@@ -2928,6 +3184,7 @@ const styles = StyleSheet.create({
     marginTop: 24,
     alignItems: 'center',
     justifyContent: 'center',
+    width: '100%',
   },
   menuTabSimple: {
     flexDirection: 'row',
@@ -2938,7 +3195,7 @@ const styles = StyleSheet.create({
     minHeight: 46,
     minWidth: 180,
     width: '100%',
-    maxWidth: 360,
+    maxWidth: '100%',
     borderRadius: 14,
     backgroundColor: Colors.neutral.white,
     shadowColor: Colors.shadow.default,
@@ -2960,6 +3217,38 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.primary.dark,
     letterSpacing: 0.3,
+  },
+  appPurposeCard: {
+    marginTop: 16,
+    marginBottom: 0,
+    width: '100%',
+    maxWidth: '100%',
+    borderRadius: 14,
+    padding: 20,
+    borderWidth: 1,
+    shadowColor: Colors.shadow.default,
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  appPurposeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  appPurposeTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  appPurposeDesc: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'left',
   },
   tabContent: {
     minHeight: 200,
@@ -3082,8 +3371,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 18,
-    paddingBottom: 14,
+    padding: 24,
+    paddingBottom: 16,
     borderBottomWidth: 0,
     backgroundColor: Colors.neutral.white,
     position: 'relative',
@@ -3109,12 +3398,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.neutral.gray.medium,
   },
   modalBody: {
-    padding: 18,
-    paddingTop: 14,
-    paddingBottom: 14,
+    padding: 24,
+    paddingTop: 16,
+    paddingBottom: 16,
   },
   settingsGroup: {
-    marginBottom: 18,
+    marginBottom: 24,
   },
   settingsGroupTitle: {
     fontSize: 15,
@@ -3125,19 +3414,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 4,
-    marginBottom: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+    marginBottom: 16,
   },
   settingRowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    marginRight: 12,
+    marginRight: 16,
   },
   settingRowText: {
     flex: 1,
-    marginLeft: 12,
+    marginLeft: 16,
   },
   settingRowTitle: {
     fontSize: 15,
@@ -3176,13 +3465,13 @@ const styles = StyleSheet.create({
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 4,
-    marginBottom: 8,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+    marginBottom: 16,
   },
   infoRowText: {
     flex: 1,
-    marginLeft: 12,
+    marginLeft: 16,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -3199,9 +3488,9 @@ const styles = StyleSheet.create({
   linkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 4,
-    marginBottom: 8,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+    marginBottom: 16,
     justifyContent: 'space-between',
   },
   linkRowLeft: {
@@ -3210,7 +3499,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   linkIcon: {
-    marginRight: 12,
+    marginRight: 16,
   },
   linkArrow: {
     fontSize: 18,
@@ -3219,9 +3508,9 @@ const styles = StyleSheet.create({
     color: Colors.primary.main,
   },
   modalFooter: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 20,
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 24,
     borderTopWidth: 1,
     borderTopColor: Colors.neutral.gray.medium,
     backgroundColor: 'transparent',
@@ -3243,12 +3532,12 @@ const styles = StyleSheet.create({
     minWidth: 180,
     maxWidth: 220,
     width: '45%',
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 18,
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 42,
+    minHeight: 48,
     shadowColor: Colors.shadow.default,
     shadowOffset: {
       width: 0,
@@ -3301,12 +3590,12 @@ const styles = StyleSheet.create({
   },
   // Responsive Modal Styles
   modalHeaderSmall: {
-    padding: 16,
-    paddingBottom: 12,
+    padding: 20,
+    paddingBottom: 16,
   },
   modalHeaderTablet: {
-    padding: 24,
-    paddingBottom: 18,
+    padding: 32,
+    paddingBottom: 24,
   },
   modalTitleSmall: {
     fontSize: 18,
@@ -3315,14 +3604,14 @@ const styles = StyleSheet.create({
     fontSize: 22,
   },
   modalBodySmall: {
-    padding: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
+    padding: 20,
+    paddingTop: 16,
+    paddingBottom: 16,
   },
   modalBodyTablet: {
-    padding: 24,
-    paddingTop: 18,
-    paddingBottom: 18,
+    padding: 32,
+    paddingTop: 24,
+    paddingBottom: 24,
   },
   settingsGroupSmall: {
     marginBottom: 16,
@@ -3501,4 +3790,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  splashContainer: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+  },
+  splashGradient: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  splashContent: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
+    height: '100%',
+  },
+  splashLogo: {
+    width: 200,
+    height: 200,
+    maxWidth: '60%',
+    maxHeight: '60%',
+  },
 });
+

@@ -6,7 +6,7 @@
 export const translations = {
   tr: {
     // Genel
-    appName: 'Fındık Randıman Hesapla',
+    appName: 'Fındık Randıman',
     save: 'Kaydet',
     saveAndClose: 'Kaydet ve Çık',
     close: 'Çık',
@@ -24,10 +24,10 @@ export const translations = {
     burusukFindik: 'Sağlam + Buruşuk Fındık (Gr)',
     burusukFindikMiktari: 'Buruşuk İç Fındık',
     curukFindik: 'Çürük İç Fındık',
-    referansFiyat: 'Fındığın Günlük Fiyatı ( TL / Kg)',
+    referansFiyat: 'Fındığın Günlük Fiyatı ( TL / Kg )',
     
     // Buttons
-    randimanHesapla: 'Randıman Hesapla',
+    randimanHesapla: 'Hesapla',
     temizle: 'Temizle',
     
     // Results
@@ -40,10 +40,24 @@ export const translations = {
     // Table
     hesaplamaDetaylari: 'Hesaplama Detayları',
     kabuk: 'Kabuk',
-    kabukluFindikTable: 'Kabuklu Fındık',
+    kabukluFindikTable: 'Kabuklu Fındık Numune',
     saglamIcFindikTable: 'Sağlam İç Fındık',
-    burusukFindikTable: 'Buruşuk Fındık',
-    curukFindikTable: 'Çürük Fındık',
+    burusukFindikTable: 'Buruşuk İç Fındık',
+    curukFindikTable: 'Çürük İç Fındık',
+    toplamIc: 'Toplam İç',
+    toplamIcOrani: 'Toplam İç Oranı',
+    kullanilabilirIcOrani: 'Kullanılabilir İç Oranı',
+    saglamIcOrani: 'Sağlam İç Oranı',
+    burusukIcOrani: 'Buruşuk İç Oranı',
+    curukIcOrani: 'Çürük İç Oranı',
+    curukKusurOrani: 'Çürük Kusur Oranı',
+    kabukOrani: 'Kabuk Oranı',
+    normalRandiman: 'Sağlam İç Fındık Randımanı',
+    burusukIleRandiman: 'Buruşuk ile Randıman',
+    curukIleRandiman: 'Çürük ile Randıman',
+    elliRandimanFiyat: '50 Randıman Fiyat',
+    ayarlanmisFiyat: 'Son Fiyat',
+    cezaUygulanmisFiyat: 'Ceza Uygulanmış Fiyat',
     
     // Settings
     hesaplamaAyarlari: 'Hesaplama Ayarları',
@@ -65,6 +79,8 @@ export const translations = {
     uygulama: 'Uygulama',
     versiyon: 'Versiyon',
     gelistirici: 'Geliştirici',
+    uygulamaAmaci: 'Uygulama Amacı',
+    uygulamaAmaciDesc: 'Bu uygulama, fındık üreticileri ve tüccarları için randıman hesaplamalarını kolaylaştırmak amacıyla geliştirilmiştir. Fındığın kalitesini ve değerini hızlı ve doğru bir şekilde hesaplayarak, üreticilerin daha iyi kararlar almasına yardımcı olur.',
     ayarlarKaydedildi: 'Ayarlar kaydedildi.',
     iletisim: 'İletişim',
     sosyalMedya: 'Sosyal Medya',
@@ -94,11 +110,11 @@ export const translations = {
     hataMesaji3: 'İç fındık miktarı, kabuklu fındık miktarından fazla olamaz.',
     
     // Placeholders
-    ornek100: 'Örn: 100',
-    ornek45: 'Örn: 45',
-    ornek5: 'Örn: 5',
+    ornek100: 'Örn: 250',
+    ornek45: 'Örn: 130',
+    ornek5: '-',
     ornek3: 'Örn: 3',
-    ornek150: 'Örn: 150',
+    ornek150: 'Örn: 300',
   },
   en: {
     // General
@@ -120,10 +136,10 @@ export const translations = {
     burusukFindik: 'Sound + Wrinkled Hazelnut (Gr)',
     burusukFindikMiktari: 'Wrinkled Kernel Hazelnut',
     curukFindik: 'Rotten Kernel Hazelnut',
-    referansFiyat: 'Daily Hazelnut Price ( TL / Kg)',
+    referansFiyat: 'Daily Hazelnut Price ( TL / Kg )',
     
     // Buttons
-    randimanHesapla: 'Calculate Yield',
+    randimanHesapla: 'Calculate',
     temizle: 'Clear',
     
     // Results
@@ -136,6 +152,24 @@ export const translations = {
     // Table
     hesaplamaDetaylari: 'Calculation Details',
     kabuk: 'Shell',
+    kabukluFindikTable: 'Shelled Hazelnut Sample',
+    saglamIcFindikTable: 'Sound Kernel Hazelnut',
+    burusukFindikTable: 'Wrinkled Kernel Hazelnut',
+    curukFindikTable: 'Rotten Kernel Hazelnut',
+    toplamIc: 'Total Kernel',
+    toplamIcOrani: 'Total Kernel Ratio',
+    kullanilabilirIcOrani: 'Usable Kernel Ratio',
+    saglamIcOrani: 'Sound Kernel Ratio',
+    burusukIcOrani: 'Wrinkled Kernel Ratio',
+    curukIcOrani: 'Rotten Kernel Ratio',
+    curukKusurOrani: 'Rotten Defect Ratio',
+    kabukOrani: 'Shell Ratio',
+    normalRandiman: 'Sound Kernel Yield',
+    burusukIleRandiman: 'Yield with Wrinkled',
+    curukIleRandiman: 'Yield with Rotten',
+    elliRandimanFiyat: '50 Yield Price',
+    ayarlanmisFiyat: 'Final Price',
+    cezaUygulanmisFiyat: 'Price with Penalty',
     
     // Settings
     hesaplamaAyarlari: 'Calculation Settings',
@@ -157,6 +191,8 @@ export const translations = {
     uygulama: 'Application',
     versiyon: 'Version',
     gelistirici: 'Developer',
+    uygulamaAmaci: 'Application Purpose',
+    uygulamaAmaciDesc: 'This application has been developed to facilitate yield calculations for hazelnut producers and traders. By quickly and accurately calculating the quality and value of hazelnuts, it helps producers make better decisions.',
     ayarlarKaydedildi: 'Settings saved.',
     iletisim: 'Contact',
     sosyalMedya: 'Social Media',
@@ -186,11 +222,11 @@ export const translations = {
     hataMesaji3: 'Kernel amount cannot be greater than shelled hazelnut amount.',
     
     // Placeholders
-    ornek100: 'Ex: 100',
-    ornek45: 'Ex: 45',
-    ornek5: 'Ex: 5',
+    ornek100: 'Ex: 250',
+    ornek45: 'Ex: 130',
+    ornek5: '-',
     ornek3: 'Ex: 3',
-    ornek150: 'Ex: 150',
+    ornek150: 'Ex: 300',
   },
 };
 
